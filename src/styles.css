@@ -11,3 +11,4 @@
 .import-actions{display:flex;justify-content:flex-end;gap:10px}
 .import-dialog .import-actions .primary{width:auto;margin-top:0}
 button:disabled{opacity:.45;cursor:default}
+.meeting .copy-link{flex:none;border:1px solid #e0e0e0;background:#fff;color:#111;font-size:12px;font-weight:700;border-radius:8px;padding:8px 10px;white-space:nowrap}

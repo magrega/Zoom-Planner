@@ -39,7 +39,8 @@ npm start
    - `meeting:write:meeting:admin` — создавать встречи;
    - `meeting:read:list_meetings:admin` — читать список уже созданных;
    - `meeting:update:meeting:admin` — менять настройки встречи, не создавая её заново;
-   - `meeting:delete:meeting:admin` — удалять встречи, которых больше нет в Excel.
+   - `meeting:delete:meeting:admin` — удалять встречи, которых больше нет в Excel;
+   - `meeting:read:invitation:admin` — брать код доступа для кнопки «Скопировать ссылку».
 6. На вкладке **Activation** нажмите Activate. После каждого нового scope активацию нужно повторить, иначе Zoom продолжает выдавать старый токен без этого права.
 7. В `.env` оставьте `ZOOM_HOST_USER_ID=me`, если встречи создаются от владельца приложения. Иначе укажите email организатора с лицензией Zoom Meetings. `PORT=8787` менять не нужно.
 

@@ -228,4 +228,32 @@ app.post('/api/meetings/remove', async (req, res) => {
   }
 });
 
+app.get('/api/meetings/:id/invitation', async (req, res) => {
+  if (!zoomConfigured()) {
+    return res.status(503).json({
+      error: 'Zoom не настроен. Заполните ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID и ZOOM_CLIENT_SECRET в .env.',
+    });
+  }
+  try {
+    const token = await getAccessToken();
+    const response = await fetch(`https://api.zoom.us/v2/meetings/${encodeURIComponent(req.params.id)}/invitation`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const text = await response.text();
+    let data = {};
+    try { data = JSON.parse(text); } catch { data = { message: text.replace(/\s+/g, ' ').slice(0, 240) }; }
+    if (!response.ok) {
+      const message = data.message || `Zoom API error (${response.status})`;
+      return res.status(response.status === 400 ? 400 : 502).json({
+        error: message.includes('meeting:read:invitation')
+          ? 'Добавьте scope meeting:read:invitation:admin и снова активируйте приложение Zoom.'
+          : message,
+      });
+    }
+    res.json({ invitation: data.invitation || '' });
+  } catch (error) {
+    res.status(502).json({ error: error.message || 'Не удалось получить приглашение Zoom.' });
+  }
+});
+
 app.listen(port, () => console.log(`Zoom API server: http://localhost:${port}`));
