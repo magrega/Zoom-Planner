@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseSchedule } from './parseSchedule';
+import { monthsIn, planSync } from './syncPlan';
 
 const weekDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const defaultSettings = { registration: false, waitingRoom: true, joinBeforeHost: false, muteUponEntry: true, hostVideo: false, participantVideo: false, myNotes: false };
@@ -9,6 +10,11 @@ const formatDate = (key) => new Intl.DateTimeFormat('ru-RU', { weekday: 'long', 
 const meetingKey = (meeting) => `${meeting.date}|${meeting.time}|${meeting.topic}`;
 const durationLabel = (minutes) => (minutes % 60 === 0 && minutes >= 60 ? `${minutes / 60} ч` : `${minutes} мин`);
 const isExcelFile = (file) => Boolean(file) && (/\.xlsx?$/i.test(file.name || '') || /spreadsheet|excel|officedocument/i.test(file.type || ''));
+const monthTitle = (key) => {
+  const [year, month] = key.split('-').map(Number);
+  const title = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1));
+  return title.charAt(0).toUpperCase() + title.slice(1);
+};
 
 function Calendar({ month, selectedDate, meetings, onSelect, onMonthChange }) {
   const year = month.getFullYear();
@@ -53,6 +59,20 @@ function MeetingForm({ date, onSave, onCancel }) {
   </form>;
 }
 
+function ImportDialog({ parsed, meetings, picked, busy, onToggle, onAll, onConfirm, onCancel }) {
+  const months = monthsIn(parsed);
+  const plan = planSync(parsed, meetings, picked);
+  return <section className="meeting-form import-dialog">
+    <div className="form-title"><div><p className="eyebrow">Excel</p><h2>Синхронизация</h2></div><button type="button" className="close" onClick={onCancel} disabled={busy}>×</button></div>
+    <p className="import-note">Файл обновляет только выбранные месяцы. Встреча, которой нет в Excel, удаляется из Zoom. Встреча, которая есть в Excel и отсутствует в Zoom, создаётся. Совпадающие дата, время и клиент остаются со своей ссылкой.</p>
+    <button type="button" className="primary import-all" onClick={onAll} disabled={busy}>Обновить все месяцы</button>
+    <p className="import-or">или выберите месяцы</p>
+    <div className="month-list">{months.map((key) => <label className="month-option" key={key}><input type="checkbox" checked={picked.includes(key)} onChange={() => onToggle(key)} disabled={busy} /><span>{monthTitle(key)}</span></label>)}</div>
+    <p className="import-summary">{picked.length ? `Добавим: ${plan.create.length}. Удалим: ${plan.remove.length}.` : 'Отметьте один или несколько месяцев.'}</p>
+    <div className="import-actions"><button type="button" className="outline" onClick={onCancel} disabled={busy}>Отмена</button><button type="button" className="primary" onClick={() => onConfirm(picked)} disabled={busy || picked.length === 0}>Ок</button></div>
+  </section>;
+}
+
 export default function App() {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState(keyFor(new Date()));
@@ -61,13 +81,16 @@ export default function App() {
   const [status, setStatus] = useState(null);
   const [configured, setConfigured] = useState(null);
   const [dragging, setDragging] = useState(false);
+  const [importFile, setImportFile] = useState(null);
+  const [pickedMonths, setPickedMonths] = useState([]);
   const fileRef = useRef(null);
   const loadRef = useRef(async () => {});
   const syncRef = useRef(async () => {});
+  const importingRef = useRef(false);
 
   useEffect(() => { fetch('http://localhost:8787/api/health').then((r) => r.json()).then((data) => setConfigured(data.configured)).catch(() => setConfigured(false)); }, []);
 
-  syncRef.current = async ({ announce = true } = {}) => {
+  syncRef.current = async ({ announce = true, dropMonths = null } = {}) => {
     if (announce) setStatus({ kind: 'loading', text: 'Загружаем встречи из Zoom…' });
     try {
       const response = await fetch('http://localhost:8787/api/meetings');
@@ -76,7 +99,7 @@ export default function App() {
       const remote = data.meetings || [];
       setMeetings((previous) => {
         const remoteKeys = new Set(remote.map(meetingKey));
-        const drafts = previous.filter((meeting) => !meeting.zoomId && !remoteKeys.has(meetingKey(meeting)));
+        const drafts = previous.filter((meeting) => !meeting.zoomId && !remoteKeys.has(meetingKey(meeting)) && !dropMonths?.has(meeting.date.slice(0, 7)));
         return [...remote, ...drafts].sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
       });
       if (announce) setStatus({ kind: 'success', text: remote.length ? `В Zoom сейчас встреч: ${remote.length}.` : 'В Zoom нет запланированных встреч.' });
@@ -100,24 +123,74 @@ export default function App() {
         setStatus({ kind: 'error', text: 'В файле нет встреч. Нужны листы месяцев: дата в столбце A и время в столбце «Начало».' });
         return;
       }
-      const seen = new Set(meetings.map(meetingKey));
-      const fresh = parsed.filter((meeting) => !seen.has(meetingKey(meeting)));
-      setMeetings([...meetings, ...fresh].sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)));
-      const today = keyFor(new Date());
-      const focus = parsed.find((meeting) => meeting.date >= today) || parsed[parsed.length - 1];
-      const [year, monthIndex] = focus.date.split('-').map(Number);
-      setMonth(new Date(year, monthIndex - 1, 1));
-      setSelectedDate(focus.date);
+      setImportFile({ meetings: parsed });
+      setPickedMonths([]);
       setFormOpen(false);
-      const skipped = parsed.length - fresh.length;
-      setStatus({
-        kind: fresh.length ? 'success' : 'warning',
-        text: skipped
-          ? `Добавлено встреч: ${fresh.length}. Уже были в плане: ${skipped}.`
-          : `Из файла добавлено встреч: ${fresh.length}. Длительность — 3 часа.`,
-      });
+      setStatus(null);
     } catch {
       setStatus({ kind: 'error', text: 'Не удалось прочитать Excel.' });
+    }
+  };
+
+  const confirmImport = async (monthKeys) => {
+    const parsed = importFile?.meetings || [];
+    const selected = [...monthKeys];
+    if (!parsed.length || !selected.length || importingRef.current) return;
+    importingRef.current = true;
+    setStatus({ kind: 'loading', text: 'Синхронизируем встречи с Zoom…' });
+    const remote = await syncRef.current({ announce: false });
+    if (!remote) {
+      importingRef.current = false;
+      setStatus({ kind: 'error', text: 'Не удалось прочитать встречи Zoom. Можно повторить.' });
+      return;
+    }
+    const { create, remove } = planSync(parsed, remote, selected);
+    const problems = [];
+    let removed = 0;
+    let added = 0;
+    try {
+      const zoomIds = remove.filter((meeting) => meeting.zoomId).map((meeting) => meeting.zoomId);
+      for (let index = 0; index < zoomIds.length; index += 20) {
+        const response = await fetch('http://localhost:8787/api/meetings/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ meetingIds: zoomIds.slice(index, index + 20) }),
+        });
+        const data = await response.json();
+        if (!response.ok && response.status !== 207) throw new Error(data.error);
+        removed += data.removed?.length || 0;
+        const scopeError = data.failed?.find((item) => item.error?.includes('scope'));
+        if (scopeError) throw new Error(scopeError.error);
+        problems.push(...(data.failed || []).map((item) => item.error));
+      }
+      const payload = create.map((meeting) => ({ ...meeting, startTime: `${meeting.date}T${meeting.time}:00`, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, agenda: meeting.agenda || meeting.client || '' }));
+      for (let index = 0; index < payload.length; index += 20) {
+        const response = await fetch('http://localhost:8787/api/meetings/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ meetings: payload.slice(index, index + 20) }),
+        });
+        const data = await response.json();
+        if (!response.ok && response.status !== 207) throw new Error(data.error);
+        added += data.created?.length || 0;
+        problems.push(...(data.failed || []).map((item) => item.error));
+      }
+      await syncRef.current({ announce: false, dropMonths: new Set(selected) });
+      const [year, monthIndex] = selected.slice().sort()[0].split('-').map(Number);
+      setMonth(new Date(year, monthIndex - 1, 1));
+      setImportFile(null);
+      setPickedMonths([]);
+      setStatus({
+        kind: problems.length ? 'warning' : 'success',
+        text: !added && !removed && !problems.length
+          ? 'В выбранных месяцах расписание уже совпадает с Zoom.'
+          : `Синхронизация: создано ${added}, удалено ${removed}.${problems.length ? ` Ошибок: ${problems.length}.` : ''}`,
+      });
+    } catch (error) {
+      await syncRef.current({ announce: false, dropMonths: new Set(selected) });
+      setStatus({ kind: 'error', text: error.message || 'Не удалось синхронизировать встречи.' });
+    } finally {
+      importingRef.current = false;
     }
   };
 
@@ -202,7 +275,7 @@ export default function App() {
   return <main><aside><div className="brand"><div>▦</div><span>Zoom Planner</span></div><div className={`connection ${configured ? 'ready' : ''}`}><i />{configured === null ? 'Проверяем Zoom…' : configured ? 'Zoom подключён' : 'Нужна настройка Zoom'}</div><div className="side-note"><b>{meetings.length}</b><span>встреч{meetings.length === 1 ? 'а' : meetings.length >= 2 && meetings.length <= 4 ? 'и' : ''} в плане</span></div></aside>
     <div className="workspace">
       <section className={`dropzone ${dragging ? 'dragging' : ''}`}>
-        <div><p className="eyebrow">Excel</p><strong>График работы</strong><p>Перетащите файл, вставьте его через Ctrl+V или выберите на диске. В план попадут все встречи с листов месяцев.</p></div>
+        <div><p className="eyebrow">Excel</p><strong>График работы</strong><p>Перетащите файл, вставьте его через Ctrl+V или выберите на диске. Дальше подтвердите, за какие месяцы обновить Zoom.</p></div>
         <button type="button" className="outline" onClick={() => fileRef.current?.click()}>Выбрать файл</button>
         <input ref={fileRef} type="file" accept=".xlsx,.xls,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) loadRef.current(file); }} />
       </section>
@@ -210,5 +283,6 @@ export default function App() {
     <section className="schedule"><div className="schedule-head"><div><p className="eyebrow">Выбранный день</p><h2>{formatDate(selectedDate)}</h2></div><div className="schedule-actions"><button className="outline" onClick={() => syncRef.current()} disabled={status?.kind === 'loading'}>Из Zoom</button><button className="outline" onClick={() => setFormOpen(true)}>+ Добавить встречу</button></div></div>{selectedMeetings.length === 0 ? <div className="empty-state"><div>＋</div><h3>Встреч пока нет</h3><p>Добавьте одну или несколько встреч на этот день.</p></div> : <div className="meeting-list">{selectedMeetings.map((meeting) => <article className="meeting" key={meeting.id}><time>{meeting.time}</time><div><h3>{meeting.topic}</h3><p>{durationLabel(meeting.duration)}{meeting.client ? ` · ${meeting.client}` : ''} {meeting.zoomId ? ' · в Zoom' : ''} {!meeting.zoomId && meeting.settings.registration && '· регистрация'} {!meeting.zoomId && meeting.settings.waitingRoom && '· зал ожидания'}</p>{meeting.joinUrl && <a href={meeting.joinUrl} target="_blank" rel="noreferrer">Открыть в Zoom</a>}</div>{!meeting.zoomId && <button onClick={() => remove(meeting.id)} title="Удалить">×</button>}</article>)}</div>}</section>
     {drafts.length > 0 && <section className="submit-bar"><div><strong>{drafts.length} {drafts.length === 1 ? 'встреча' : 'встречи'} готово к созданию</strong><span>В Zoom уйдут только встречи, которых ещё нет в аккаунте.</span></div><button className="primary create" onClick={submit} disabled={status?.kind === 'loading'}>{status?.kind === 'loading' ? 'Отправляем…' : 'Создать в Zoom →'}</button></section>}
     {status && <div className={`toast ${status.kind}`}>{status.text}<button onClick={() => setStatus(null)}>×</button></div>}
-    </div>{formOpen && <div className="modal"><div className="backdrop" onClick={() => setFormOpen(false)} /><MeetingForm date={selectedDate} onSave={addMeeting} onCancel={() => setFormOpen(false)} /></div>}</main>;
+    </div>{formOpen && <div className="modal"><div className="backdrop" onClick={() => setFormOpen(false)} /><MeetingForm date={selectedDate} onSave={addMeeting} onCancel={() => setFormOpen(false)} /></div>}
+    {importFile && <div className="modal"><div className="backdrop" onClick={() => status?.kind !== 'loading' && setImportFile(null)} /><ImportDialog parsed={importFile.meetings} meetings={meetings} picked={pickedMonths} busy={status?.kind === 'loading'} onToggle={(key) => setPickedMonths((previous) => previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key])} onAll={() => confirmImport(monthsIn(importFile.meetings))} onConfirm={confirmImport} onCancel={() => status?.kind !== 'loading' && setImportFile(null)} /></div>}</main>;
 }

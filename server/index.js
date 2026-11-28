@@ -184,4 +184,48 @@ app.post('/api/meetings/batch', async (req, res) => {
   }
 });
 
+app.post('/api/meetings/remove', async (req, res) => {
+  const { meetingIds } = req.body;
+  if (!Array.isArray(meetingIds) || meetingIds.length === 0) {
+    return res.status(400).json({ error: 'Нет встреч для удаления.' });
+  }
+  if (meetingIds.length > 25) {
+    return res.status(400).json({ error: 'За один запрос можно удалить не более 25 встреч.' });
+  }
+  if (!zoomConfigured()) {
+    return res.status(503).json({
+      error: 'Zoom не настроен. Заполните ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID и ZOOM_CLIENT_SECRET в .env.',
+    });
+  }
+
+  try {
+    const token = await getAccessToken();
+    const results = await Promise.allSettled(
+      meetingIds.map(async (meetingId) => {
+        const response = await fetch(`https://api.zoom.us/v2/meetings/${encodeURIComponent(meetingId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (response.status === 204 || response.status === 404) return meetingId;
+        const text = await response.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch { data = { message: text.replace(/\s+/g, ' ').slice(0, 240) }; }
+        const message = data.message || `Zoom API error (${response.status})`;
+        throw new Error(
+          message.includes('meeting:delete')
+            ? 'Добавьте scope meeting:delete:meeting:admin и снова активируйте приложение Zoom.'
+            : message,
+        );
+      }),
+    );
+    const removed = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+    const failed = results
+      .map((result, index) => (result.status === 'rejected' ? { id: meetingIds[index], error: result.reason.message } : null))
+      .filter(Boolean);
+    res.status(failed.length ? 207 : 200).json({ removed, failed });
+  } catch (error) {
+    res.status(502).json({ error: error.message || 'Не удалось удалить встречи в Zoom.' });
+  }
+});
+
 app.listen(port, () => console.log(`Zoom API server: http://localhost:${port}`));
