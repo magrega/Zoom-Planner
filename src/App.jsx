@@ -244,6 +244,28 @@ export default function App() {
   const selectDate = (date) => { setSelectedDate(date); setFormOpen(false); };
   const addMeeting = (meeting) => { setMeetings((previous) => [...previous, meeting]); setFormOpen(false); };
   const remove = (id) => setMeetings((previous) => previous.filter((meeting) => meeting.id !== id));
+  const deleteMeeting = async (meeting) => {
+    if (!meeting.zoomId) {
+      remove(meeting.id);
+      return;
+    }
+    if (!window.confirm(`Удалить «${meeting.topic}» из Zoom? Ссылка на встречу перестанет работать.`)) return;
+    setStatus({ kind: 'loading', text: 'Удаляем встречу…' });
+    try {
+      const response = await fetch('http://localhost:8787/api/meetings/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meetingIds: [meeting.zoomId] }),
+      });
+      const data = await response.json();
+      if (!response.ok && response.status !== 207) throw new Error(data.error);
+      if (data.failed?.length) throw new Error(data.failed[0].error);
+      remove(meeting.id);
+      setStatus({ kind: 'success', text: 'Встреча удалена из Zoom.' });
+    } catch (error) {
+      setStatus({ kind: 'error', text: error.message || 'Не удалось удалить встречу.' });
+    }
+  };
   const copyInvite = async (meeting) => {
     try {
       const response = await fetch(`http://localhost:8787/api/meetings/${meeting.zoomId}/invitation`);
@@ -294,7 +316,7 @@ export default function App() {
         <input ref={fileRef} type="file" accept=".xlsx,.xls,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) loadRef.current(file); }} />
       </section>
       <Calendar month={month} selectedDate={selectedDate} meetings={meetings} onSelect={selectDate} onMonthChange={(amount) => setMonth((date) => new Date(date.getFullYear(), date.getMonth() + amount, 1))} />
-    <section className="schedule"><div className="schedule-head"><div><p className="eyebrow">Выбранный день</p><h2>{formatDate(selectedDate)}</h2></div><div className="schedule-actions"><button className="outline" onClick={() => syncRef.current()} disabled={status?.kind === 'loading'}>Из Zoom</button><button className="outline" onClick={() => setFormOpen(true)}>+ Добавить встречу</button></div></div>{selectedMeetings.length === 0 ? <div className="empty-state"><div>＋</div><h3>Встреч пока нет</h3><p>Добавьте одну или несколько встреч на этот день.</p></div> : <div className="meeting-list">{selectedMeetings.map((meeting) => <article className="meeting" key={meeting.id}><time>{meeting.time}</time><div><h3>{meeting.topic}</h3><p>{durationLabel(meeting.duration)}{meeting.client ? ` · ${meeting.client}` : ''} {meeting.zoomId ? ' · в Zoom' : ''} {!meeting.zoomId && meeting.settings.registration && '· регистрация'} {!meeting.zoomId && meeting.settings.waitingRoom && '· зал ожидания'}</p>{meeting.joinUrl && <a href={meeting.joinUrl} target="_blank" rel="noreferrer">Открыть в Zoom</a>}</div>{meeting.zoomId && meeting.joinUrl && <button type="button" className="copy-link" onClick={() => copyInvite(meeting)}>Скопировать ссылку</button>}{!meeting.zoomId && <button onClick={() => remove(meeting.id)} title="Удалить">×</button>}</article>)}</div>}</section>
+    <section className="schedule"><div className="schedule-head"><div><p className="eyebrow">Выбранный день</p><h2>{formatDate(selectedDate)}</h2></div><div className="schedule-actions"><button className="outline" onClick={() => syncRef.current()} disabled={status?.kind === 'loading'}>Из Zoom</button><button className="outline" onClick={() => setFormOpen(true)}>+ Добавить встречу</button></div></div>{selectedMeetings.length === 0 ? <div className="empty-state"><div>＋</div><h3>Встреч пока нет</h3><p>Добавьте одну или несколько встреч на этот день.</p></div> : <div className="meeting-list">{selectedMeetings.map((meeting) => <article className="meeting" key={meeting.id}><time>{meeting.time}</time><div><h3>{meeting.topic}</h3><p>{durationLabel(meeting.duration)}{meeting.client ? ` · ${meeting.client}` : ''} {meeting.zoomId ? ' · в Zoom' : ''} {!meeting.zoomId && meeting.settings.registration && '· регистрация'} {!meeting.zoomId && meeting.settings.waitingRoom && '· зал ожидания'}</p>{meeting.joinUrl && <a href={meeting.joinUrl} target="_blank" rel="noreferrer">Открыть в Zoom</a>}</div><div className="meeting-actions">{meeting.zoomId && meeting.joinUrl && <button type="button" className="copy-link" onClick={() => copyInvite(meeting)}>Скопировать ссылку</button>}<button type="button" className="delete-meeting" onClick={() => deleteMeeting(meeting)} disabled={status?.kind === 'loading'}>Удалить встречу</button></div></article>)}</div>}</section>
     {drafts.length > 0 && <section className="submit-bar"><div><strong>{drafts.length} {drafts.length === 1 ? 'встреча' : 'встречи'} готово к созданию</strong><span>В Zoom уйдут только встречи, которых ещё нет в аккаунте.</span></div><button className="primary create" onClick={submit} disabled={status?.kind === 'loading'}>{status?.kind === 'loading' ? 'Отправляем…' : 'Создать в Zoom →'}</button></section>}
     {status && <div className={`toast ${status.kind}`}>{status.text}<button onClick={() => setStatus(null)}>×</button></div>}
     </div>{formOpen && <div className="modal"><div className="backdrop" onClick={() => setFormOpen(false)} /><MeetingForm date={selectedDate} onSave={addMeeting} onCancel={() => setFormOpen(false)} /></div>}
