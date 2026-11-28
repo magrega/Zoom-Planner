@@ -308,7 +308,7 @@ export default function App() {
     }
   };
 
-  return <main><aside><div className="brand"><div>▦</div><span>Zoom Planner</span></div><div className={`connection ${configured ? 'ready' : ''}`}><i />{configured === null ? 'Проверяем Zoom…' : configured ? 'Zoom подключён' : 'Нужна настройка Zoom'}</div><div className="side-note"><b>{meetings.length}</b><span>встреч{meetings.length === 1 ? 'а' : meetings.length >= 2 && meetings.length <= 4 ? 'и' : ''} в плане</span></div></aside>
+  return <main><aside><div className="brand"><div>▦</div><span>Metacast Planner</span></div><div className={`connection ${configured ? 'ready' : ''}`}><i />{configured === null ? 'Проверяем Zoom…' : configured ? 'Zoom подключён' : 'Нужна настройка Zoom'}</div><div className="side-note"><b>{meetings.length}</b><span>встреч{meetings.length === 1 ? 'а' : meetings.length >= 2 && meetings.length <= 4 ? 'и' : ''} в плане</span></div></aside>
     <div className="workspace">
       <section className={`dropzone ${dragging ? 'dragging' : ''}`}>
         <div><p className="eyebrow">Excel</p><strong>График работы</strong><p>Перетащите файл, вставьте его через Ctrl+V или выберите на диске. Дальше подтвердите, за какие месяцы обновить Zoom.</p></div>
