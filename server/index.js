@@ -5,7 +5,9 @@ import express from 'express';
 const app = express();
 const port = Number(process.env.PORT || 8787);
 
-app.use(cors({ origin: 'http://localhost:5173' }));
+// During development the frontend uses Vite's /api proxy, so its port is irrelevant.
+// Keep CORS permissive for direct local troubleshooting on any Vite fallback port.
+app.use(cors({ origin: true }));
 app.use(express.json({ limit: '1mb' }));
 
 function zoomConfigured() {

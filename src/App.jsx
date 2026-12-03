@@ -89,12 +89,12 @@ export default function App() {
   const syncRef = useRef(async () => {});
   const importingRef = useRef(false);
 
-  useEffect(() => { fetch('http://localhost:8787/api/health').then((r) => r.json()).then((data) => setConfigured(data.configured)).catch(() => setConfigured(false)); }, []);
+  useEffect(() => { fetch('/api/health').then((r) => r.json()).then((data) => setConfigured(data.configured)).catch(() => setConfigured(false)); }, []);
 
   syncRef.current = async ({ announce = true, dropMonths = null } = {}) => {
     if (announce) setStatus({ kind: 'loading', text: 'Загружаем встречи из Zoom…' });
     try {
-      const response = await fetch('http://localhost:8787/api/meetings');
+      const response = await fetch('/api/meetings');
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       const remote = data.meetings || [];
@@ -152,7 +152,7 @@ export default function App() {
     try {
       const zoomIds = remove.filter((meeting) => meeting.zoomId).map((meeting) => meeting.zoomId);
       for (let index = 0; index < zoomIds.length; index += 20) {
-        const response = await fetch('http://localhost:8787/api/meetings/remove', {
+        const response = await fetch('/api/meetings/remove', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ meetingIds: zoomIds.slice(index, index + 20) }),
@@ -166,7 +166,7 @@ export default function App() {
       }
       const payload = create.map((meeting) => ({ ...meeting, startTime: `${meeting.date}T${meeting.time}:00`, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, agenda: meeting.agenda || meeting.client || '' }));
       for (let index = 0; index < payload.length; index += 20) {
-        const response = await fetch('http://localhost:8787/api/meetings/batch', {
+        const response = await fetch('/api/meetings/batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ meetings: payload.slice(index, index + 20) }),
@@ -252,7 +252,7 @@ export default function App() {
     if (!window.confirm(`Удалить «${meeting.topic}» из Zoom? Ссылка на встречу перестанет работать.`)) return;
     setStatus({ kind: 'loading', text: 'Удаляем встречу…' });
     try {
-      const response = await fetch('http://localhost:8787/api/meetings/remove', {
+      const response = await fetch('/api/meetings/remove', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ meetingIds: [meeting.zoomId] }),
@@ -268,7 +268,7 @@ export default function App() {
   };
   const copyInvite = async (meeting) => {
     try {
-      const response = await fetch(`http://localhost:8787/api/meetings/${meeting.zoomId}/invitation`);
+      const response = await fetch(`/api/meetings/${meeting.zoomId}/invitation`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       const passcode = passcodeFromInvitation(data.invitation);
@@ -286,7 +286,7 @@ export default function App() {
     const failed = [];
     try {
       for (let index = 0; index < payload.length; index += 20) {
-        const response = await fetch('http://localhost:8787/api/meetings/batch', {
+        const response = await fetch('/api/meetings/batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ meetings: payload.slice(index, index + 20) }),
